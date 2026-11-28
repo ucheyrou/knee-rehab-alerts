@@ -1,0 +1,45 @@
+[project]
+name = "knee-rehab-alerts"
+version = "0.1.0"
+description = "Detecting exercise-execution errors in knee rehabilitation from a wearable brace (2 IMUs + 2 EMG channels)."
+readme = "README.md"
+authors = [{ name = "Ulysse Cheyrou" }]
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0,<2.4",  # numba (used by aeon) does not support numpy 2.4 yet
+    "scipy>=1.13",
+    "pandas>=2.2",
+    "scikit-learn>=1.5",
+    "matplotlib>=3.9",
+    "pyyaml>=6.0",
+    "torch>=2.4",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+# Heavier, phase-specific extras: installed when the phase needs them.
+tsc = ["aeon>=1.0"]                      # MiniRocket baseline (B3)
+explain = ["captum>=0.7"]                # integrated gradients
+deploy = ["onnx>=1.16", "onnxruntime>=1.18", "gradio>=4.40"]
+data = ["remotezip>=0.12"]               # partial download of the 3.7 GB PHYTMO archive
+
+[dependency-groups]
+dev = ["pytest>=8.0", "ruff>=0.6", "jupyterlab>=4.2"]
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+# CI runs on Linux without a GPU: pull the small CPU-only torch wheel there.
+# On macOS, the regular PyPI wheel is used (it includes the Apple-silicon MPS backend).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

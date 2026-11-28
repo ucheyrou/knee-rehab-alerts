@@ -1,0 +1,12 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY"]
+ignore = ["E501"]
+
+[lint.per-file-ignores]
+"notebooks/*" = ["E402"]
+
+[format]
+quote-style = "double"

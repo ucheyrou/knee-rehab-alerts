@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+dist/
+build/
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# Project-specific
+# Datasets stay local; they are downloaded by the scripts, never committed.
+/data/
+
+# Local-only notes, never published.
+/private/
+
+# Training outputs and checkpoints.
+/runs/
+*.pt
+*.ckpt
+
+# Note: reports/ stays tracked, and *.onnx is intentionally NOT ignored
+# (we ship a small exported model).
