@@ -198,12 +198,14 @@ class CNNClassifier:
         weight_decay: float = 1e-2,
         patience: int = 15,
         emg_dropout: float = 0.2,
+        use_augment: bool = True,
         device: str | None = None,
         **model_kwargs,
     ):
         self.seed, self.epochs, self.batch_size = seed, epochs, batch_size
         self.lr, self.weight_decay, self.patience = lr, weight_decay, patience
         self.emg_dropout = emg_dropout
+        self.use_augment = use_augment
         self.device = torch.device(device) if device else pick_device()
         self.model_kwargs = model_kwargs
 
@@ -268,7 +270,9 @@ class CNNClassifier:
             perm = torch.randperm(len(train), generator=gen).to(dev)
             for i in range(0, len(train), self.batch_size):
                 idx = perm[i : i + self.batch_size]
-                a, b, v = augment(imu[idx], None if emg is None else emg[idx], vl[idx], gen)
+                a, b, v = imu[idx], None if emg is None else emg[idx], vl[idx]
+                if self.use_augment:
+                    a, b, v = augment(a, b, v, gen)
                 a, b = self._scale(a, b)
                 keep = None
                 if b is not None:
@@ -298,6 +302,33 @@ class CNNClassifier:
 
     def n_parameters(self) -> int:
         return sum(p.numel() for p in self.net_.parameters())
+
+    # -- persistence: weights and scalers only (no pickled Python objects)
+    def save(self, path) -> None:
+        net = self.net_
+        payload = {
+            "state_dict": {k: v.cpu() for k, v in net.state_dict().items()},
+            "c_imu": net.imu_stem[0].in_channels,
+            "c_emg": 0 if net.emg_stem is None else net.emg_stem[0].in_channels,
+            "model_kwargs": self.model_kwargs,
+            "imu_mean": self.imu_mean_.cpu(),
+            "imu_std": self.imu_std_.cpu(),
+        }
+        if net.emg_stem is not None:
+            payload |= {"emg_mean": self.emg_mean_.cpu(), "emg_std": self.emg_std_.cpu()}
+        torch.save(payload, path)
+
+    @classmethod
+    def load(cls, path, device: str = "cpu") -> CNNClassifier:
+        payload = torch.load(path, map_location=device, weights_only=True)
+        self = cls(device=device, **payload["model_kwargs"])
+        self.net_ = TwoStreamCNN(payload["c_imu"], payload["c_emg"], **payload["model_kwargs"])
+        self.net_.load_state_dict(payload["state_dict"])
+        self.net_.to(self.device).eval()
+        self.imu_mean_, self.imu_std_ = payload["imu_mean"], payload["imu_std"]
+        if payload["c_emg"]:
+            self.emg_mean_, self.emg_std_ = payload["emg_mean"], payload["emg_std"]
+        return self
 
 
 def _softmax(z: np.ndarray) -> np.ndarray:

@@ -1,0 +1,33 @@
+{
+ "temperature": 1.9583503303524783,
+ "thresholds": {
+  "0": 0.8271125667713097,
+  "1": 0.728480594662962,
+  "2": 0.5
+ },
+ "specificity_target": 0.9,
+ "val_subjects": [
+  3,
+  11,
+  19,
+  27
+ ],
+ "best_val_macro_f1": 0.6786719483326258,
+ "epochs_run": 50,
+ "n_parameters": 100338,
+ "imu_channels": [
+  "injured_thigh_ax",
+  "injured_thigh_ay",
+  "injured_thigh_az",
+  "injured_thigh_gx",
+  "injured_thigh_gy",
+  "injured_thigh_gz",
+  "injured_shank_ax",
+  "injured_shank_ay",
+  "injured_shank_az",
+  "injured_shank_gx",
+  "injured_shank_gy",
+  "injured_shank_gz"
+ ],
+ "emg_channels": []
+}

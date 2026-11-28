@@ -1,0 +1,25 @@
+{
+ "n_repetitions": 5958,
+ "squat": {
+  "repetitions": 2670,
+  "series": 216,
+  "auroc_repetition": 0.5672020728880264,
+  "auroc_series_mean": 0.5751286449399657,
+  "median_p_error_correct": 0.5875617004017993,
+  "median_p_error_wrong": 0.6441496445347812,
+  "threshold": 0.8271125667713097,
+  "alert_rate_correct": 0.08369723435225619,
+  "alert_rate_wrong": 0.08719135802469136
+ },
+ "knee_flex_ext": {
+  "repetitions": 3288,
+  "series": 226,
+  "auroc_repetition": 0.610632430608185,
+  "auroc_series_mean": 0.5613787700744222,
+  "median_p_error_correct": 0.30253766181783587,
+  "median_p_error_wrong": 0.48331090214285427,
+  "threshold": 0.728480594662962,
+  "alert_rate_correct": 0.19110576923076922,
+  "alert_rate_wrong": 0.3146551724137931
+ }
+}

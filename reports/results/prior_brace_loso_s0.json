@@ -174,6 +174,37 @@
    83
   ]
  ],
+ "calibration": {
+  "temperature_median": 1.2670614389071098,
+  "ece_before": 0.022317526188382227,
+  "ece_after": 0.017796281028033146
+ },
+ "operating_point": {
+  "squat": {
+   "sensitivity": 0.8201834862385321,
+   "specificity": 0.15660377358490565,
+   "precision": 0.5,
+   "alert_rate_on_correct_reps": 0.8433962264150944
+  },
+  "extension": {
+   "sensitivity": 1.0,
+   "specificity": 0.0,
+   "precision": 0.6783369803063457,
+   "alert_rate_on_correct_reps": 1.0
+  },
+  "gait": {
+   "sensitivity": 1.0,
+   "specificity": 0.0,
+   "precision": 0.7703225806451612,
+   "alert_rate_on_correct_reps": 1.0
+  },
+  "mean": {
+   "sensitivity": 0.9400611620795107,
+   "specificity": 0.052201257861635215,
+   "precision": 0.6495531869838357,
+   "alert_rate_on_correct_reps": 0.9477987421383648
+  }
+ },
  "config": {
   "model": "prior",
   "view": "brace",
@@ -184,5 +215,6 @@
   "data": "data/processed",
   "use_emg": true
  },
- "runtime_s": 0.5
+ "runtime_s": 1.4,
+ "operating_point_note": "thresholds floored at 0.5 (calibration.threshold_for_specificity)"
 }
