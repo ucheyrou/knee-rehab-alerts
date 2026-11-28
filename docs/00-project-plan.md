@@ -326,31 +326,11 @@ knee-rehab-alerts/
 
 ---
 
-## 10. The schedule: phases, checkpoints and division of work between agents
-
-### 10.1 Who does what
-
-The project uses a large model to pilot and smaller ones to execute. The split:
-
-| Role | Model | Tasks | Why this model |
-|---|---|---|---|
-| **Pilot** | Opus | Architecture, per-subject split and leakage tests, evaluation protocol, model M1, calibration and alert logic, interpretation of results, **review of everything the others produce** | These are the places where a subtle error gives a result that is **wrong but plausible**. This is where reasoning matters |
-| **Executors** | Sonnet | Well-specified modules: KneE-PAD and PHYTMO readers, B2 features, augmentations, figures, Gradio demo, continuous integration | Clear tasks, with an interface and tests to pass. Sonnet does it well, faster and cheaper |
-| **Mechanical tasks** | Haiku | Download script, project skeleton, docstrings, formatting, lint fixes | No decision to make |
-
-**How it works in practice.** Each agent receives a brief: what to produce, the exact interface
-and the tests that must pass. Independent tasks, such as the two data readers and the figures,
-run in parallel in separate copies of the repository (*worktrees*) so they do not step on each
-other. Every contribution is reviewed and the tests are re-run by the pilot before integration.
-
-The limit to know: an agent starts without the context of the conversation. The more precise the
-brief, the better the result. That is why the delicate parts stay with the pilot.
-
-### 10.2 The phases
+## 10. The schedule: phases and checkpoints
 
 Each phase ends with a chapter in `docs/learning/`: the concepts covered, the choices made, and
-three questions to check understanding. Durations are orders of magnitude of agent work time,
-not counting human review time.
+three questions to check understanding. Durations are rough orders of magnitude of working
+time, not counting review time.
 
 | Phase | Content | What is learned | Checkpoint |
 |---|---|---|---|

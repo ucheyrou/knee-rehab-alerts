@@ -168,8 +168,4 @@ reports/           result tables (JSON, Markdown) and figures, all regenerated b
 - **MiniRocket**: Dempster A., Schmidt D. F., Webb G. I., KDD 2021, via
   [aeon](https://www.aeon-toolkit.org/).
 
-Built with Claude Code: the author directed the project and reviewed every decision, with
-Claude Opus as the main agent and Sonnet / Haiku sub-agents for well-specified modules
-(see [`docs/00-project-plan.md`](docs/00-project-plan.md), section 10).
-
 Code under the [MIT License](LICENSE).
