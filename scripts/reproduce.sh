@@ -37,7 +37,9 @@ run external
 run explain
 run export
 uv run python app/make_examples.py
+uv run python app/make_extras.py      # reference corridors + attention maps for the demo
 
-# 6. Tables and figures
+# 6. Tables, figures and the README GIF
 run report
 run figures
+uv run --with playwright python scripts/record_demo_gif.py

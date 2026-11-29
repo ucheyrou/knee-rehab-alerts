@@ -1,10 +1,11 @@
 """Knee Rehab Alerts: a small demo of exercise-error detection from a knee brace's sensors.
 
-Self-contained on purpose (numpy, onnxruntime, matplotlib, gradio only), so that the Space
+Self-contained on purpose (numpy, onnxruntime, matplotlib, gradio, json only), so that the Space
 stays light: the few functions of the research package that the app needs are re-implemented
 below and cite where they come from.
 """
 
+import html
 import json
 from pathlib import Path
 
@@ -48,6 +49,20 @@ CUES = {  # knee_rehab_alerts.alert.CUES
     7: "Let each heel strike the floor with the leg straight.",
     8: "Swing each foot straight forward, along a line.",
 }
+ERROR_NAMES = {  # short names of the errors, used in sentences
+    1: "weight shifted onto the healthy leg",
+    2: "injured leg placed forward",
+    4: "partial range",
+    5: "thigh lifted off the chair",
+    7: "no full extension",
+    8: "hip abduction",
+}
+# verdict -> (banner background, text, border, curve colour)
+VERDICT_COLORS = {
+    "alert": ("#B83227", "#FFFFFF", "#7E1F17", "#C0392B"),
+    "good": ("#1E7F46", "#FFFFFF", "#145A31", "#1E8449"),
+    "borderline": ("#F6B73C", "#3A2600", "#B9770E", "#D4890A"),
+}
 CORRECT = {0: 0, 1: 3, 2: 6}  # exercise -> its "correct" label
 GREY = 0.15  # width of the "suspicious" zone below the threshold (alert.AlertPolicy)
 
@@ -65,6 +80,9 @@ MODELS = {True: _load_model("cnn_brace"), False: _load_model("cnn_brace_noemg")}
 _z = np.load(HERE / "examples.npz")
 EX = {k: _z[k] for k in _z.files}
 N_EXAMPLES = len(EX["label"])
+REF = json.loads((HERE / "reference.json").read_text())  # correct repetitions, training subjects
+_h = np.load(HERE / "examples_heat.npz")  # integrated-gradient evidence over time, in [0, 1]
+HEAT = {k: _h[k] for k in _h.files}
 
 
 def example_title(i: int) -> str:
@@ -144,78 +162,263 @@ def predict(index: int, use_emg: bool) -> dict:
     }
 
 
-def make_figure(index: int, use_emg: bool) -> Figure:
-    n = int(EX["valid_len"][index])
-    imu = EX["imu"][index, :, :n].astype(np.float32)
-    emg = EX["emg"][index, :, :n].astype(np.float32)
-    t = np.arange(n) / FS
-    angle = knee_angle(imu[:6], imu[6:12])
-
-    fig = Figure(figsize=(8, 5.2), layout="constrained")
-    ax1, ax2 = fig.subplots(2, 1, sharex=True, height_ratios=(3, 2))
-    ax1.plot(t, angle, color="#1f4e79", lw=2)
-    ax1.set_ylabel("Knee flexion (deg)")
-    ax1.set_title("Knee angle from the two IMUs (0 = straight leg)", fontsize=10, loc="left")
-    ax1.grid(alpha=0.25)
-    ax2.plot(t, emg[0], color="#c0504d", lw=1.5, label="Quadriceps")
-    ax2.plot(t, emg[1], color="#4f7f3a", lw=1.5, label="Hamstrings")
-    note = "" if use_emg else " (shown for context, not used by the IMU-only model)"
-    ax2.set_title("Muscle activity (EMG envelope)" + note, fontsize=10, loc="left")
-    ax2.set_ylabel("Envelope (x subject's P95)")
-    ax2.set_xlabel("Time (s)")
-    ax2.set_xlim(0, t[-1])
-    ax2.grid(alpha=0.25)
-    ax2.legend(loc="upper right", frameon=False, ncols=2)
-    return fig
+def error_label(r: dict) -> int:
+    """Label (0-8) of the most likely error of the exercise, whatever the verdict."""
+    return 3 * r["exercise"] + 1 + int(np.argmax(r["proba"][1:]))
 
 
-def result_card(r: dict) -> str:
+def verdict_kind(r: dict) -> str:
+    return "alert" if r["alert"] else "borderline" if r["borderline"] else "good"
+
+
+def annotation_check(r: dict) -> tuple[str, str]:
+    """(category, plain-words line) comparing the verdict with the annotation."""
+    truth, alert = r["truth"], r["alert"]
+    if truth == CORRECT[r["exercise"]]:
+        if alert:
+            return "false_alert", "✗ Annotated as correct: false alert"
+        if r["borderline"]:
+            return "unsure", "~ Annotated as correct: the model hesitates, but stays silent"
+        return "agree", "✓ Annotated as correct: the model agrees"
+    name = f"Annotated as {ERROR_NAMES[truth]}"
+    if not alert:
+        if r["borderline"] and error_label(r) == truth:
+            return "unsure", f"~ {name}: suspected, a second repetition would confirm it"
+        return "missed", f"✗ {name}: missed"
+    if error_label(r) == truth:
+        return "agree", f"✓ {name}: the model agrees"
+    return "wrong_error", f"~ {name}: right that something is wrong, wrong about what"
+
+
+def banner_html(r: dict) -> str:
+    kind = verdict_kind(r)
+    bg, fg, soft, _ = VERDICT_COLORS[kind]
+    p_err = f"{100 * r['p_error']:.0f} %"
+    if kind == "alert":
+        name = ERROR_NAMES[error_label(r)]
+        head = f"⚠ Error detected: {name[0].upper() + name[1:]}"
+        body = (
+            f"<div style='font-size:21px;font-weight:600;line-height:1.25;margin:8px 0;"
+            f"color:{fg} !important'>“{r['cue']}”</div>"
+        )
+        foot = f"Probability of an error: {p_err}"
+    elif kind == "borderline":
+        head = "? Suspicious"
+        body = (
+            f"<div style='font-size:19px;font-weight:600;line-height:1.25;margin:8px 0;"
+            f"color:{fg} !important'>Most likely: {ERROR_NAMES[error_label(r)]}</div>"
+        )
+        foot = "The app would wait for a second suspicious repetition before speaking"
+    else:
+        head = "✓ Good repetition"
+        body = ""
+        foot = f"Probability of an error: {p_err} (alert above {100 * r['threshold']:.0f} %)"
+    return (
+        f"<div style='background:{bg};color:{fg};border-radius:14px;padding:16px 18px;"
+        f"border:2px solid {soft};box-shadow:0 1px 4px rgba(0,0,0,.25)'>"
+        # Gradio's prose styles override inherited colours: set them on every line.
+        f"<div style='font-size:27px;font-weight:800;line-height:1.15;color:{fg} !important'>"
+        f"{head}</div>"
+        f"{body}<div style='font-size:15px;font-weight:650;opacity:.95;"
+        f"margin-top:{6 if body else 8}px;color:{fg} !important'>"
+        f"{foot}</div></div>"
+    )
+
+
+def check_html(r: dict) -> str:
+    cat, text = annotation_check(r)
+    colour = {"agree": "#1E8449", "wrong_error": "#B9770E", "unsure": "#B9770E"}.get(cat, "#C0392B")
+    return (
+        f"<div style='font-size:14px;font-weight:600;color:{colour};padding:2px 4px'>"
+        f"{html.escape(text)}</div>"
+    )
+
+
+def bars_html(r: dict) -> str:
+    base = 3 * r["exercise"]
+    rows = []
+    for k in range(3):
+        label = base + k
+        colour = "#1E8449" if k == 0 else "#E67E22"
+        name = "Correct" if k == 0 else ERROR_NAMES[label].capitalize()
+        top = label == r["pred"]
+        weight = 800 if top else 400
+        pct = 100 * r["proba"][k]
+        rows.append(
+            f"<div style='margin:7px 0'>"
+            f"<div style='font-size:13px;font-weight:{weight};color:var(--body-text-color)'>{name}</div>"
+            f"<div style='display:flex;align-items:center;gap:8px'>"
+            f"<div style='flex:1;height:14px;border-radius:7px;background:rgba(128,128,128,.25)'>"
+            f"<div style='width:{max(pct, 0.5):.1f}%;height:100%;border-radius:7px;background:{colour}'></div></div>"
+            f"<div style='width:46px;text-align:right;font-size:13px;font-weight:{weight};"
+            f"color:var(--body-text-color)'>{pct:.0f} %</div></div></div>"
+        )
+    return (
+        "<div style='font-size:12px;color:var(--body-text-color-subdued);margin-top:6px'>"
+        "Calibrated probability of each label</div>" + "".join(rows)
+    )
+
+
+def details_md(r: dict) -> str:
     base = 3 * r["exercise"]
     rows = "\n".join(
         f"| {LABEL_NAMES[base + k]} | {100 * r['proba'][k]:.1f} %"
         f"{' (predicted)' if base + k == r['pred'] else ''} |"
         for k in range(3)
     )
-    if r["alert"]:
-        verdict = f"### Alert\n**{r['cue']}**"
-    elif r["borderline"]:
-        verdict = (
-            "### No alert (borderline)\nThe repetition is suspicious but below the threshold. "
-            "The full system would wait for a second suspicious repetition before speaking."
-        )
-    else:
-        verdict = "### No alert: good repetition"
-    ok = "matches" if r["pred"] == r["truth"] else "differs from"
     return (
         f"**Exercise:** {EXERCISES[r['exercise']]} | **Duration:** {r['n'] / FS:.1f} s | "
         f"**Model:** {'IMU + EMG' if r['use_emg'] else 'IMU only'}\n\n"
         f"**Ground truth (annotated):** {LABEL_NAMES[r['truth']]}\n\n"
-        f"**Prediction:** {LABEL_NAMES[r['pred']]} ({ok} the annotation)\n\n"
         f"| Label of this exercise | Calibrated probability |\n|---|---|\n{rows}\n\n"
         f"**p(error)** = {r['p_error']:.2f} vs alert threshold {r['threshold']:.2f} "
-        f"(temperature T = {r['temperature']:.2f})\n\n{verdict}"
+        f"(temperature T = {r['temperature']:.2f})"
     )
 
 
+# ------------------------------------------------------------------ figure
+def _title(exercise: int, angle: np.ndarray) -> str:
+    if exercise == 1:
+        ref_min = min(REF["extension"]["median"])
+        if angle.min() - ref_min > 15:
+            return (
+                f"The knee never straightens: it stops at {angle.min():.0f}° "
+                f"(correct: ~{ref_min:.0f}°)"
+            )
+    if exercise == 2:
+        g = REF["gait"]
+        low, high = np.percentile(angle, 2), np.percentile(angle, 98)
+        if high < g["max_q25"] - 10:
+            return (
+                f"The knee barely bends when walking: peak {high:.0f}° "
+                f"(correct: {g['max_q25']:.0f}-{g['max_q75']:.0f}°)"
+            )
+        if low > g["min_q75"] + 5:
+            return (
+                f"The knee never straightens when walking: lowest {low:.0f}° "
+                f"(correct: {g['min_q25']:.0f} to {g['min_q75']:.0f}°)"
+            )
+        return "Knee angle over 6 seconds of walking"
+    return "Knee angle during the repetition"
+
+
+def make_figure(r: dict) -> Figure:
+    index, use_emg, kind = r["index"], r["use_emg"], verdict_kind(r)
+    n = r["n"]
+    imu = EX["imu"][index, :, :n].astype(np.float32)
+    emg = EX["emg"][index, :, :n].astype(np.float32)
+    t = np.arange(n) / FS
+    angle = knee_angle(imu[:6], imu[6:12])
+    colour = VERDICT_COLORS[kind][3]
+
+    fig = Figure(figsize=(8.2, 6.0), layout="constrained")
+    ax1, ax2 = fig.subplots(2, 1, sharex=True, height_ratios=(2.2, 1))
+    green = "#2E9E5B"
+    # What a correct repetition looks like (training subjects only).
+    if r["exercise"] < 2:
+        ref = REF["squat" if r["exercise"] == 0 else "extension"]
+        tr = np.array(ref["t"]) * t[-1]
+        ax1.fill_between(
+            tr,
+            ref["q25"],
+            ref["q75"],
+            color=green,
+            alpha=0.22,
+            lw=0,
+            label="typical correct repetition",
+        )
+        ax1.plot(tr, ref["median"], color=green, ls="--", lw=1.6)
+    else:
+        g = REF["gait"]
+        ax1.axhspan(
+            g["min_q25"],
+            g["min_q75"],
+            color=green,
+            alpha=0.22,
+            lw=0,
+            label="typical full extension",
+        )
+        ax1.axhspan(
+            g["max_q25"],
+            g["max_q75"],
+            color="#6BBF8A",
+            alpha=0.22,
+            lw=0,
+            label="typical peak flexion",
+        )
+    ax1.plot(t, angle, color=colour, lw=3, label="this repetition", solid_capstyle="round")
+    lo, hi = ax1.get_ylim()
+    ax1.set_ylim(lo, hi)
+    ax1.set_xlim(0, t[-1])
+    if kind != "good":
+        heat = HEAT["heat_emg" if use_emg else "heat_imu"][index, :n].astype(np.float32)
+        band = np.zeros((1, n, 4), dtype=np.float32)
+        band[..., :3] = (1.0, 0.55, 0.0)
+        band[..., 3] = 0.55 * heat**1.3
+        ax1.imshow(
+            band, extent=(0, t[-1], lo, hi), aspect="auto", zorder=0, interpolation="bilinear"
+        )
+        ax1.fill_between(
+            [],
+            [],
+            [],
+            color=(1.0, 0.55, 0.0),
+            alpha=0.45,
+            lw=0,
+            label="where the model saw the error",
+        )
+        ax1.set_ylim(lo, hi)
+        ax1.set_xlim(0, t[-1])
+    ax1.set_ylabel("Knee flexion (deg)", fontsize=9)
+    ax1.set_title(_title(r["exercise"], angle), fontsize=12, fontweight="bold", loc="left", pad=32)
+    ax1.legend(
+        loc="lower left",
+        bbox_to_anchor=(0, 1.0),
+        ncols=2,
+        frameon=False,
+        fontsize=8.5,
+        borderaxespad=0.1,
+    )
+    ax1.grid(alpha=0.25)
+    ax1.tick_params(labelsize=9)
+
+    ax2.plot(t, emg[0], color="#c0504d", lw=1.4, label="Quadriceps")
+    ax2.plot(t, emg[1], color="#4f7f3a", lw=1.4, label="Hamstrings")
+    note = "" if use_emg else " (not used by the IMU-only model)"
+    ax2.set_title(
+        "Muscle activity" + note, fontsize=9, loc="left", color="#555555" if use_emg else "#999999"
+    )
+    ax2.set_ylabel("EMG (a.u.)", fontsize=9)
+    ax2.set_xlabel("Time (s)", fontsize=9)
+    ax2.legend(
+        loc="lower right",
+        bbox_to_anchor=(1, 1.0),
+        ncols=2,
+        frameon=False,
+        fontsize=8,
+        borderaxespad=0.1,
+    )
+    ax2.grid(alpha=0.25)
+    ax2.tick_params(labelsize=9)
+    return fig
+
+
+def render(index: int, use_emg: bool):
+    r = predict(index, use_emg)
+    return make_figure(r), banner_html(r), check_html(r), bars_html(r), details_md(r)
+
+
 def run(choice: int, use_emg: bool):
-    index = int(choice)
-    return make_figure(index, use_emg), result_card(predict(index, use_emg))
+    return render(int(choice), use_emg)
 
 
 # ------------------------------------------------------------------ interface
 HEADER = """# Knee Rehab Alerts
+A knee brace (two IMUs, two EMG sensors) checks each exercise repetition and tells the patient what to fix.
 
-Can a knee brace tell a patient *what to fix* during a rehabilitation exercise? This demo
-takes one repetition recorded with a thigh IMU, a shank IMU and two EMG envelopes
-(quadriceps, hamstrings), asks a **~100k-parameter 1D CNN exported to ONNX** which of the three
-labels of the exercise it is (correct, or one of two typical errors), calibrates the answer,
-and shows the short cue a patient would receive.
+**Green** = good repetition · **Red** = error detected, with the cue the patient would hear · **Amber** = suspicious, the app waits for a second repetition
 
-All examples come from **subjects the model never saw in training**
-([KneE-PAD](https://doi.org/10.1038/s41597-025-04963-4), CC BY 4.0). Switch EMG off to use the
-IMU-only model.
-
-> **Research code, not a medical device.** It gives no diagnosis and no medical advice.
+<small>Research code, not a medical device. Examples: held-out subjects of [KneE-PAD](https://doi.org/10.1038/s41597-025-04963-4) (CC BY 4.0).</small>
 """
 
 with gr.Blocks(title="Knee Rehab Alerts") as demo:
@@ -224,16 +427,21 @@ with gr.Blocks(title="Knee Rehab Alerts") as demo:
         with gr.Column(scale=1):
             example = gr.Dropdown(
                 choices=[(example_title(i), i) for i in range(N_EXAMPLES)],
-                value=0,
+                value=4,  # open on the clearest case: a partial-range extension
                 label="Example repetition",
             )
             emg_on = gr.Checkbox(value=True, label="Use EMG")
-            card = gr.Markdown()
+            banner = gr.HTML()
+            check = gr.HTML()
+            bars = gr.HTML()
+            with gr.Accordion("Technical details", open=False):
+                card = gr.Markdown()
         with gr.Column(scale=2):
-            plot = gr.Plot(label="Sensor signals")
+            plot = gr.Plot(label="Sensor signals", show_label=False)
+    outputs = [plot, banner, check, bars, card]
     for trigger in (example.change, emg_on.change):
-        trigger(run, [example, emg_on], [plot, card])
-    demo.load(run, [example, emg_on], [plot, card])
+        trigger(run, [example, emg_on], outputs)
+    demo.load(run, [example, emg_on], outputs)
 
 if __name__ == "__main__":
     demo.launch()

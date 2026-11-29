@@ -18,6 +18,13 @@ hamstrings). Pick a repetition (squat, seated knee extension or gait), and the a
 knee angle and muscle activity, the calibrated probability of each label of the exercise, and
 the short cue a patient would hear when the model is confident enough that something is wrong.
 
+The verdict is a colour: **green** (good repetition), **red** (error detected, with the cue) or
+**amber** (suspicious: the full system would wait for a second repetition). On the knee-angle
+plot, a **green band** shows what a correct repetition looks like (the interquartile range of
+correct repetitions of the training subjects, stretched to this repetition's duration; for gait,
+the typical lowest and highest knee angle), and orange shading marks where the model found its
+evidence (integrated gradients) when the verdict is red or amber.
+
 The model is a ~100k-parameter two-stream 1D CNN, exported to ONNX and run with
 `onnxruntime` (no PyTorch needed). Two models are included: IMU + EMG, and IMU only (toggle
 "Use EMG"). Probabilities are temperature-scaled, and each exercise's alert threshold lets at
@@ -49,4 +56,7 @@ or, without the research package, `pip install -r app/requirements.txt && python
 from the `app/` folder.
 
 To rebuild the assets: `uv run python -m knee_rehab_alerts.export` (ONNX models and
-calibration files in `app/models/`) and `uv run python app/make_examples.py`.
+calibration files in `app/models/`), `uv run python app/make_examples.py`, then
+`uv run python app/make_extras.py`, which builds `reference.json` (correct-repetition
+reference bands, training subjects only) and `examples_heat.npz` (evidence over time for
+each example and each model).

@@ -17,7 +17,7 @@ explained in [`docs/`](docs/).
 > **Research code, not a medical device.** It gives no diagnosis and no medical advice. It
 > comments on how an exercise is executed, never on the state of the knee.
 
-![Where the network looks](reports/figures/04_attributions.png)
+![Demo: pick a repetition, see the signals, the calibrated probabilities and the cue](reports/figures/demo.gif)
 
 ---
 
@@ -90,6 +90,11 @@ one repetition = 14 channels × 6 s ─► model ─► p(correct, error A, erro
                        cue ("Reach your toes forward until the leg is straight") ◄── threshold + 2-rep confirmation
 ```
 
+The network's evidence can be inspected with integrated gradients: for a partial extension it
+looks at the moment the extension stops; for hip abduction during gait, at the gyroscopes.
+
+![Where the network looks](reports/figures/04_attributions.png)
+
 - **Data and signals**: [`docs/learning/01-data.md`](docs/learning/01-data.md)
 - **Honest evaluation** (leakage, leave-one-subject-out, metrics): [`docs/learning/02-evaluation.md`](docs/learning/02-evaluation.md)
 - **Models** (MiniRocket, the CNN, augmentation, ablations): [`docs/learning/03-models.md`](docs/learning/03-models.md)
@@ -106,7 +111,8 @@ uv sync --extra deploy
 uv run python app/app.py
 ```
 
-The [`app/`](app/) folder is ready to be deployed as a Hugging Face Space.
+The [`app/`](app/) folder is ready to be deployed as a Hugging Face Space. The GIF above is
+recorded by [`scripts/record_demo_gif.py`](scripts/record_demo_gif.py).
 
 ## Reproduce
 
